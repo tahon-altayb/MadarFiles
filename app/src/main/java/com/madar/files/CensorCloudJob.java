@@ -26,8 +26,8 @@ final class CensorCloudJob {
  static byte[] run(ColabMusic.Session session,File video,String source,long decodeStartMs,long startMs,long endMs,MusicSeparator.Progress progress)throws Exception{return run(session,video,source,decodeStartMs,startMs,endMs,"female",progress);}
  static byte[] run(ColabMusic.Session session,File video,String source,long decodeStartMs,long startMs,long endMs,String target,MusicSeparator.Progress progress)throws Exception{
   if(!"female".equals(target)&&!"male".equals(target))throw new IOException("Colab · CENSOR_SCHEMA");
-  ColabProbe.check(session.cancel);prepare(session,progress);ColabRuntime runtime=session.runtime;ColabDiagnostics diagnostic=session.diagnostic;
-  String folder=session.visionRoot+"_b"+(session.visionBatch++);runtime.jupyter("PUT","api/contents/"+folder,new JSONObject().put("type","directory"),1024*1024);
+  ColabProbe.check(session.cancel);prepare(session,progress);session.keepVisionAliveSoon();ColabRuntime runtime=session.runtime;ColabDiagnostics diagnostic=session.diagnostic;
+  String folder=session.visionRoot+"_b"+(session.visionBatch++);runtime.jupyter("PUT","api/contents/"+folder,new JSONObject().put("type","directory"),1024*1024,20000);
   if(video.length()<=0||video.length()>20000000)throw new IOException("Colab · CENSOR_INPUT_LENGTH");
   byte[] bytes=Files.readAllBytes(video.toPath());long upload=android.os.SystemClock.elapsedRealtime();diagnostic.record("CENSOR_UPLOAD");
   runtime.put(folder+"/input.mp4",Base64.encodeToString(bytes,Base64.NO_WRAP),"base64");

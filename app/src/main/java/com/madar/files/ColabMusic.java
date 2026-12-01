@@ -126,6 +126,54 @@ final class ColabMusic {
    }
   }
   private long keeperBeat=-1;
+  // «حجب الأشخاص» ran with no keeper at all: Colab saw an idle runtime and took it back after ~20 minutes
+  // (MUSIC_RUNTIME_LOST · HTTP_404 in the middle of a long video). Its worker folder gets its own keeper.
+  private String visionKeeperKernel;private volatile long visionKeeperCheckedAt;private long visionKeeperBeat=-1;
+  private final java.util.concurrent.atomic.AtomicBoolean visionKeeperBusy=new java.util.concurrent.atomic.AtomicBoolean();
+  /** Never delays a batch: the check runs beside it. */
+  void keepVisionAliveSoon(){
+   if(closed||!visionReady||!visionKeeperBusy.compareAndSet(false,true))return;
+   Thread worker=new Thread(()->{try{keepVisionAlive();}catch(RuntimeException ignored){}finally{visionKeeperBusy.set(false);}},"madar-censor-keeper");worker.setDaemon(true);worker.start();
+  }
+  void keepVisionAlive(){
+   if(closed||!visionReady||visionRoot==null)return;
+   long now=android.os.SystemClock.elapsedRealtime();
+   synchronized(keeperLock){
+    if(visionKeeperKernel!=null&&now-visionKeeperCheckedAt<120000)return;
+    visionKeeperCheckedAt=now;
+    if(visionKeeperKernel!=null&&"running".equals(visionKeeperState()))return;
+    boolean restart=visionKeeperKernel!=null;
+    try{
+     ColabProbe.check(cancel);
+     if(visionKeeperKernel==null){
+      String id=runtime.jupyter("POST","api/kernels",new JSONObject().put("name","python3").put("path",visionRoot),1024*1024).getString("id");
+      if(!id.matches("[a-zA-Z0-9-]{1,100}"))throw new IOException("Colab · KEEPER_KERNEL");
+      visionKeeperKernel=id;
+     }
+     try(ColabKernel.Session keeper=runtime.openKernel(visionKeeperKernel,code->{})){
+      keeper.submit("SERVICE_FOLDER = "+JSONObject.quote(visionRoot)+"\n"+asset(context,"music_keeper.py"));
+      long until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+      while(System.nanoTime()<until){
+       ColabProbe.check(cancel);
+       if(keeper.finished()!=null)break;
+       if("running".equals(visionKeeperState())&&visionKeeperBeat>=0){diagnostic.record(restart?"CENSOR_KEEPER_RESTARTED":"CENSOR_KEEPER_ACTIVE");visionKeeperCheckedAt=android.os.SystemClock.elapsedRealtime();return;}
+       Thread.sleep(1000);
+      }
+     }
+     diagnostic.record("CENSOR_KEEPER_UNCONFIRMED");
+    }catch(java.util.concurrent.CancellationException stopped){throw stopped;}
+    catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+    catch(Exception unavailable){diagnostic.record("CENSOR_KEEPER_UNCONFIRMED");}
+   }
+  }
+  private String visionKeeperState(){
+   try{
+    JSONObject state=new JSONObject(runtime.getText(visionRoot+"/keeper.json",4096,10000));
+    long beat=state.optLong("beat",-1),previous=visionKeeperBeat;visionKeeperBeat=beat;
+    String value=state.optString("state");
+    return "running".equals(value)&&beat==previous&&previous>=0?"stalled":value;
+   }catch(Exception missing){return "";}
+  }
   /** "running" only while the cell is alive: its beat must have moved since the previous look. */
   private String keeperState(){
    try{

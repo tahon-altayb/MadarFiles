@@ -278,7 +278,9 @@ final class ColabRuntime implements AutoCloseable {
    long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(attempt==0?1:attempt==1?4:10);while(System.nanoTime()<end){ColabProbe.check(cancel);Thread.sleep(50);}
   }
  }
- void put(String path,String content,String format)throws Exception{jupyter("PUT",contentPath(path,null),new JSONObject().put("type","file").put("format",format).put("content",content),2*1024*1024);}
+ // A small file waited the full 100 s per attempt on a weak mobile link (a censor batch sat 14 minutes);
+ // the limit now follows the size: 20 s plus about 30 KB/s, never above 100 s.
+ void put(String path,String content,String format)throws Exception{jupyter("PUT",contentPath(path,null),new JSONObject().put("type","file").put("format",format).put("content",content),2*1024*1024,Math.min(100000,20000+content.length()/30));}
  void putAudioPart(String path,String content)throws Exception{
   jupyter("PUT",contentPath(path,null),new JSONObject().put("type","file").put("format","base64").put("content",content),2*1024*1024,30000);
  }
