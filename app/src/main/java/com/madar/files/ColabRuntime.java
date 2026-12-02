@@ -234,6 +234,12 @@ final class ColabRuntime implements AutoCloseable {
   if(state.has("error")){journal().edit().clear().commit();runtime="";return false;}
   ColabProbe.check(cancel);progress.update(13,"اكتمل طلب GPU السابق · قراءة بيانات اتصال المحرك");refresh();if(!avcassGpuRouting)context.getSharedPreferences("colab_connection",0).edit().putString("music_gpu_last",spec.getString("accelerator")).apply();return true;
  }
+ /** After a lost runtime: is it still assigned to the account (LISTED), gone (NOT_LISTED) or unknown. */
+ String presence(){
+  try{JSONArray all=cloud("GET","v1beta/runtimes",null,new AtomicBoolean()).optJSONArray("runtimes");
+   if(all!=null)for(int i=0;i<all.length();i++)if(runtime.equals(all.getJSONObject(i).optString("name")))return "LISTED";
+   return "NOT_LISTED";}catch(Exception unknown){return "UNKNOWN";}
+ }
  synchronized void refresh()throws Exception{
   JSONObject value=cloud("GET","v1beta/"+runtime,null,cancel);if(!runtime.equals(value.optString("name")))throw new IOException("Colab · RUNTIME_ID_MISMATCH");JSONObject info=value.getJSONObject("connectionInfo");base=runtimeUrl(info.getString("url"));proxyToken=info.getString("token");if(proxyToken.isEmpty()||proxyToken.length()>16384||proxyToken.matches("(?s).*\\s.*"))throw new IOException("Colab · RUNTIME_TOKEN_INVALID");long remaining;try{remaining=java.time.Instant.parse(info.getString("expireTime")).toEpochMilli()-System.currentTimeMillis();}catch(Exception e){throw new IOException("Colab · RUNTIME_EXPIRY_INVALID");}if(remaining<=0)throw new IOException("Colab · RUNTIME_TOKEN_EXPIRED");refreshAt=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(Math.max(1000,Math.min(240000,remaining-30000)));
  }
